@@ -71,7 +71,7 @@ beforeEach(() => {
 afterEach(() => rmSync(home, { recursive: true, force: true }));
 
 const store = (memory = 64e9) => new LocalStore({ home, hf: hubUrl, memory });
-const runtime = (s: LocalStore, idleMs?: number) => new LocalRuntime(s, { engine: async () => FAKE, idleMs, startMs: 10_000 });
+const runtime = (s: LocalStore, idleMs?: number) => new LocalRuntime(s, { engine: async () => FAKE, via: process.execPath, idleMs, startMs: 10_000 });
 const ask = (r: LocalRuntime, model: string, q: string) => r.chat({ model, messages: [{ role: 'user', content: q }] }, (x) => x.json()).then((j: any) => j.choices[0].message.content as string);
 
 describe('choosing a file', () => {

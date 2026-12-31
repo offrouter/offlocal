@@ -111,7 +111,7 @@ export async function footprint(store: LocalStore, m: Installed): Promise<{ cont
 
 type Up = { id: string; child: ChildProcess; url: string; key: string; sandboxed: boolean; log: string[] };
 
-export type RuntimeOptions = { idleMs?: number; startMs?: number; engine?: () => Promise<string>; onEngine?: (done: number, total: number) => void };
+export type RuntimeOptions = { idleMs?: number; startMs?: number; engine?: () => Promise<string>; /** a program that runs the engine, for a scripted one */ via?: string; onEngine?: (done: number, total: number) => void };
 
 /** Runs one local model at a time, starts it on the first question and stops it when it sits idle. */
 export class LocalRuntime {
@@ -204,7 +204,13 @@ export class LocalRuntime {
     // A clean environment: none of your keys, and no LLAMA_ setting that could change what it does.
     const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: homedir(), TMPDIR: tmpdir(), LLAMA_API_KEY: key };
     for (const k of ['SystemRoot', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'LD_LIBRARY_PATH']) if (process.env[k]) env[k] = process.env[k];
-    const child = sandboxed ? spawn(SANDBOX, ['-p', SANDBOX_PROFILE, exe, ...args], { env, stdio: ['ignore', 'ignore', 'pipe'] }) : spawn(exe, args, { env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+    const [cmd, ...rest] = [...(sandboxed ? [SANDBOX, '-p', SANDBOX_PROFILE] : []), ...(this.opts.via ? [this.opts.via] : []), exe, ...args];
+    let child: ChildProcess;
+    try {
+      child = spawn(cmd, rest, { env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+    } catch (e) {
+      throw new LocalError(`The engine could not start on this machine (${(e as NodeJS.ErrnoException).code ?? (e as Error).message}). If you set OFFLOCAL_LLAMA_SERVER, check that it is the right program.`, 500, 'start_failed');
+    }
     const up: Up = { id: m.id, child, url: `http://127.0.0.1:${port}`, key, sandboxed, log: [] };
     this.up = up;
     let failed: Error | null = null;
