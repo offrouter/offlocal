@@ -10,14 +10,6 @@ npx -y @offrouter/offlocal chat qwen3.5-4b       # talk to it
 
 You need [Node.js](https://nodejs.org) 20.12 or newer. OffLocal sets up everything else when you install your first model, so after that you can go offline.
 
-> **Early version.** OffLocal is not on npm yet, so the commands here will work after the first release. Until then, run it from source:
->
-> ```bash
-> git clone https://github.com/offrouter/offlocal.git
-> cd offlocal && npm install
-> node dist/index.js search
-> ```
-
 ## Models
 
 | Name | Download | Good for |
