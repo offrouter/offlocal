@@ -280,8 +280,9 @@ export class LocalRuntime {
         headers: { 'content-type': 'application/json', authorization: `Bearer ${up.key}` },
         body: JSON.stringify({ ...body, model: id }),
         signal,
-      }).catch((e) => {
+      }).catch(async (e) => {
         if (signal?.aborted) throw e;
+        if (this.up === up) await this.stop(); // it is going down: the next question gets a fresh one
         throw new LocalError(`${id} stopped while answering. It may have run out of memory.`, 502, 'crashed');
       });
       if (!res.ok) {
