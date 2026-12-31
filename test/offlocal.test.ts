@@ -11,7 +11,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { download, LocalStore, pickVariant, SUGGESTED, variants } from '../src/store.js';
-import { contextFor, engine, ENGINE, LocalRuntime } from '../src/engine.js';
+import { contextFor, engine, ENGINE, LocalRuntime, memoryWith } from '../src/engine.js';
+import { readSettings, talkMemory } from '../src/gguf.js';
 import { createApi, listen } from '../src/serve.js';
 import { createMcp } from '../src/tools.js';
 
@@ -86,6 +87,22 @@ describe('choosing a file', () => {
     expect(pickVariant(v, undefined, 9e9).quant).toBe('UD-Q3_K_XL'); // too big, and the plan says so
     expect(pickVariant(v, 'iq1_m', 9e9).quant).toBe('UD-IQ1_M');
     expect(() => pickVariant(v, 'Q9', 9e9)).toThrow(/no Q9 version/);
+  });
+  it('reads how much memory a conversation takes from the file itself', () => {
+    const str = (t: string) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(t.length)); return Buffer.concat([b, Buffer.from(t)]); };
+    const u32 = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
+    const u64 = (n: number) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; };
+    const make = (kv: [string, number | string][]) => Buffer.concat([Buffer.from('GGUF'), u32(3), u64(0), u64(kv.length + 1), ...kv.flatMap(([k, v]) => [str(k), ...(typeof v === 'string' ? [u32(8), str(v)] : [u32(4), u32(v)])]), str('tokenizer.ggml.tokens'), u32(9), u32(8), u64(2), str('a'), str('b')]);
+    const base: [string, number | string][] = [['general.architecture', 'q'], ['q.block_count', 28], ['q.embedding_length', 1024], ['q.attention.head_count', 16], ['q.attention.head_count_kv', 16], ['q.attention.key_length', 64], ['q.attention.value_length', 64]];
+    const talk = talkMemory(readSettings(make(base)))!;
+    expect(talk).toEqual({ perToken: 28 * 16 * 128 * 2, fixed: 0 });
+    expect(memoryWith(639e6, 32768, talk) / 1e9).toBeCloseTo(5, 0); // the real one was measured at 4.4 GB
+    expect(contextFor({ size: 639e6, context: 40960 }, 3e9, talk)).toBe(8192);
+    const slide = talkMemory(readSettings(make([...base, ['q.attention.sliding_window', 1024], ['q.attention.sliding_window_pattern', 4]])))!;
+    expect(slide).toEqual({ perToken: 7 * 16 * 128 * 2, fixed: 21 * 16 * 128 * 2 * 1024 });
+    expect(talkMemory(readSettings(make([...base, ['q.full_attention_interval', 4]])))!.perToken).toBe(7 * 16 * 128 * 2);
+    expect(talkMemory(readSettings(make(base).subarray(0, 60)))).toBeNull(); // cut short
+    expect(talkMemory(readSettings(Buffer.from('not a model file at all, really')))).toBeNull();
   });
   it('gives the conversation less room on a full machine, never more than the model takes', () => {
     expect(contextFor({ size: 3e9, context: 262144 }, 18e9)).toBe(32768);

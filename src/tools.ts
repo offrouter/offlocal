@@ -60,7 +60,12 @@ export function createMcp(runtime: LocalRuntime): McpServer {
         const have = await store.get(plan.id);
         if (have && have.quant === plan.variant.quant && have.revision === plan.revision) return text(`${plan.id} is already installed. Use it with local_ask.`);
         if (!confirm) return text(`${about}\n\nNothing has been downloaded. Ask the user, then call again with confirm: true.`);
-        store.install(plan).catch(() => {}); // local_models reports how it went
+        // The engine first: once the model is here, nothing else needs the internet. local_models reports how it went.
+        store.progress.set(plan.id, { id: plan.id, done: 0, total: plan.variant.size, state: 'downloading' });
+        runtime
+          .prepare()
+          .then(() => store.install(plan))
+          .catch((e: Error) => store.progress.set(plan.id, { id: plan.id, done: 0, total: plan.variant.size, state: 'failed', error: e.message }));
         return text(`${about}\n\nDownloading in the background. Check on it with local_models. If this app closes, install it again later and it continues from there.`);
       } catch (e) {
         return fail(e);

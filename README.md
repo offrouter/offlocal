@@ -8,7 +8,7 @@ npx -y @offrouter/offlocal install qwen3.5-4b    # shows the size and license, t
 npx -y @offrouter/offlocal chat qwen3.5-4b       # talk to it
 ```
 
-You need [Node.js](https://nodejs.org) 20.12 or newer. OffLocal sets up everything else the first time you use it.
+You need [Node.js](https://nodejs.org) 20.12 or newer. OffLocal sets up everything else when you install your first model, so after that you can go offline.
 
 > **Early version.** OffLocal is not on npm yet, so the commands here will work after the first release. Until then, run it from source:
 >
@@ -33,7 +33,7 @@ You need [Node.js](https://nodejs.org) 20.12 or newer. OffLocal sets up everythi
 
 Want something else? `offlocal search coder` looks through Hugging Face, and any model there in GGUF format installs by its full name, like `owner/repo`. Add a version if you want a specific one: `owner/repo:Q4_K_M`.
 
-OffLocal picks a version that fits your computer's memory, and tells you when none does. `offlocal list` shows what you have, and `offlocal remove <model>` frees the space.
+OffLocal picks a version that fits your computer's memory, and tells you when none does. After installing, it says how long a conversation it has room for and how much memory that takes. `offlocal list` shows what you have, and `offlocal remove <model>` frees the space.
 
 ## Use it in your apps
 
@@ -95,7 +95,7 @@ npm test
 npm run dev -- search
 ```
 
-The tests use a stand-in engine and small fake files, so they never download a real model.
+The tests use a stand-in engine and small fake files, so they never download a real model. `npm run build && node scripts/smoke.mjs` does the real thing with the smallest one.
 
 ## License
 

@@ -12,6 +12,7 @@ import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { talkMemoryOf, type Talk } from './gguf.js';
 import { download, LocalError, lock, memoryNeed, PREFIX, type Installed, type LocalStore } from './store.js';
 
 const run = promisify(execFile);
@@ -86,12 +87,26 @@ const freePort = () =>
     });
   });
 
-/** Room for the conversation, in tokens: as much as is comfortable next to the weights. */
-export function contextFor(m: Pick<Installed, 'size' | 'context'>, budget: number): number {
+const ROOM = [32768, 16384, 8192, 4096];
+
+/** What a loaded model takes: the weights, some working space, and room for a conversation of `context` tokens. */
+export const memoryWith = (size: number, context: number, talk: Talk) => size * 1.05 + 0.6e9 + talk.fixed + talk.perToken * context;
+
+/** Room for the conversation, in tokens: the longest that fits comfortably next to the weights. */
+export function contextFor(m: Pick<Installed, 'size' | 'context'>, budget: number, talk: Talk | null = null): number {
   const asked = Number(process.env.OFFLOCAL_CTX);
   const spare = budget - memoryNeed(m.size);
-  const want = Number.isInteger(asked) && asked >= 512 ? asked : spare > 4e9 ? 32768 : spare > 1e9 ? 16384 : 8192;
+  const guess = spare > 4e9 ? 32768 : spare > 1e9 ? 16384 : 8192;
+  const fits = talk ? (ROOM.find((c) => memoryWith(m.size, Math.min(c, m.context ?? c), talk) <= budget) ?? ROOM.at(-1)!) : guess;
+  const want = Number.isInteger(asked) && asked >= 512 ? asked : fits;
   return m.context ? Math.min(want, m.context) : want;
+}
+
+/** How an installed model will run here: the conversation it has room for, and the memory it takes. */
+export async function footprint(store: LocalStore, m: Installed): Promise<{ context: number; memory: number | null }> {
+  const talk = await talkMemoryOf(join(store.modelDir(m.id), m.files[0].name));
+  const context = contextFor(m, store.budget, talk);
+  return { context, memory: talk && memoryWith(m.size, context, talk) };
 }
 
 type Up = { id: string; child: ChildProcess; url: string; key: string; sandboxed: boolean; log: string[] };
@@ -172,13 +187,19 @@ export class LocalRuntime {
     }
   }
 
+  /** Get the engine ready, so an installed model needs no internet at all. */
+  async prepare(): Promise<void> {
+    await (this.opts.engine ?? (() => engine(this.store, this.opts.onEngine)))();
+  }
+
   private async start(m: Installed): Promise<Up> {
     await this.sweep();
     const exe = await (this.opts.engine ?? (() => engine(this.store, this.opts.onEngine)))();
+    const { context } = await footprint(this.store, m);
     const port = await freePort();
     const key = randomBytes(24).toString('hex');
     const model = join(this.store.modelDir(m.id), m.files[0].name);
-    const args = ['-m', model, '--alias', m.id, '--host', '127.0.0.1', '--port', String(port), '-c', String(contextFor(m, this.store.budget)), '-np', '1', '--offline', '--no-ui', '--no-slots'];
+    const args = ['-m', model, '--alias', m.id, '--host', '127.0.0.1', '--port', String(port), '-c', String(context), '-np', '1', '--offline', '--no-ui', '--no-slots'];
     const sandboxed = process.platform === 'darwin' && existsSync(SANDBOX);
     // A clean environment: none of your keys, and no LLAMA_ setting that could change what it does.
     const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: homedir(), TMPDIR: tmpdir(), LLAMA_API_KEY: key };

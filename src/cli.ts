@@ -1,7 +1,7 @@
 // OffLocal from a terminal. No key, no account, no cost.
 import { createInterface } from 'node:readline/promises';
 import { gb, LocalError, LocalStore, PREFIX, SUGGESTED, type Plan, type Progress } from './store.js';
-import { LocalRuntime } from './engine.js';
+import { engine, footprint, LocalRuntime } from './engine.js';
 
 export const HELP = `OffLocal: open models that run on your own computer. Free, no key, no account.
 
@@ -31,7 +31,7 @@ export function describePlan(p: Plan, budget: number): string {
   return [
     `${p.id}  (${p.repo}, ${p.variant.quant})`,
     `  Download: ${gb(p.variant.size)}${p.variant.files.length > 1 ? ` in ${p.variant.files.length} files` : ''}, from Hugging Face`,
-    `  Memory:   about ${gb(p.needBytes)} while running; this computer can spare about ${gb(budget)}${p.fits ? '' : '  <- TOO BIG'}`,
+    `  Memory:   from ${gb(p.needBytes)} while running, more for long chats; this computer can spare about ${gb(budget)}${p.fits ? '' : '  <- TOO BIG'}`,
     `  License:  ${p.license ?? 'not stated, check the model page'}`,
   ].join('\n');
 }
@@ -148,13 +148,19 @@ export async function runCli(args: string[], serve: Serve): Promise<void> {
       rl.close();
       if (a && !a.startsWith('y')) return out('Nothing was downloaded.');
     }
+    // The engine first: once this command is done, nothing else needs the internet.
+    await engine(store, (d, t) => void bar('Engine     ', d, t));
+    if (process.stderr.isTTY) process.stderr.write('\n');
     let shown = -10;
     const m = await store.install(plan, (p: Progress) => {
       if (p.state === 'failed') return;
       const pct = bar(p.state === 'checking' ? 'Checking   ' : 'Downloading', p.done, p.total);
       if (!process.stderr.isTTY && pct >= shown + 10) process.stderr.write(`${(shown = pct)}%\n`);
     });
-    out(`\nInstalled ${m.id}, and its fingerprint matches.\nTalk to it:  npx -y @offrouter/offlocal chat ${m.id}`);
+    const { context, memory } = await footprint(store, m);
+    out(`\nInstalled ${m.id}, and its fingerprint matches. It works offline from here.`);
+    out(`It has room for about ${Math.round((context * 0.75) / 1000)},000 words of conversation${memory ? `, and takes about ${gb(memory)} of memory while it runs` : ''}.`);
+    out(`Talk to it:  npx -y @offrouter/offlocal chat ${m.id}`);
     return;
   }
 
